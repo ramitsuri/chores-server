@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.statements.InsertStatement
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.deleteAll
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -50,35 +51,39 @@ class LocalTasksRepository(
             return null
         }
         if (clientRequestId != null) {
-            val existingTask = query {
-                Tasks.selectAll().where { Tasks.clientRequestId.eq(clientRequestId) }.map {
-                    rowToTask(it)
-                }.singleOrNull()
-            }
-            if (existingTask != null) {
-                return existingTask
+            findExistingTaskForClientRequestId(clientRequestId, houseId, memberId)?.let {
+                return it
             }
         }
         var statement: InsertStatement<Number>? = null
-        query {
-            statement = Tasks.insert { task ->
-                task[Tasks.name] = name
-                task[Tasks.description] = description
-                task[Tasks.dueDate] = localDateTimeConverter.toStorage(dueDate)
-                task[Tasks.repeatValue] = repeatValue
-                task[Tasks.repeatUnit] = repeatUnit.key
-                task[Tasks.repeatEndDate] = if (repeatEndDate == null) {
-                    null
-                } else {
-                    localDateTimeConverter.toStorage(repeatEndDate)
+        try {
+            query {
+                statement = Tasks.insert { task ->
+                    task[Tasks.name] = name
+                    task[Tasks.description] = description
+                    task[Tasks.dueDate] = localDateTimeConverter.toStorage(dueDate)
+                    task[Tasks.repeatValue] = repeatValue
+                    task[Tasks.repeatUnit] = repeatUnit.key
+                    task[Tasks.repeatEndDate] = if (repeatEndDate == null) {
+                        null
+                    } else {
+                        localDateTimeConverter.toStorage(repeatEndDate)
+                    }
+                    task[Tasks.houseId] = uuidConverter.toStorage(houseId)
+                    task[Tasks.memberId] = uuidConverter.toStorage(memberId)
+                    task[Tasks.rotateMember] = rotateMember
+                    task[Tasks.createdDate] = instantConverter.toStorage(createdDate)
+                    task[Tasks.activeStatus] = status.key
+                    task[Tasks.clientRequestId] = clientRequestId
                 }
-                task[Tasks.houseId] = uuidConverter.toStorage(houseId)
-                task[Tasks.memberId] = uuidConverter.toStorage(memberId)
-                task[Tasks.rotateMember] = rotateMember
-                task[Tasks.createdDate] = instantConverter.toStorage(createdDate)
-                task[Tasks.activeStatus] = status.key
-                task[Tasks.clientRequestId] = clientRequestId
             }
+        } catch (e: ExposedSQLException) {
+            if (clientRequestId != null) {
+                findExistingTaskForClientRequestId(clientRequestId, houseId, memberId)?.let {
+                    return it
+                }
+            }
+            throw e
         }
         statement?.resultedValues?.firstOrNull()?.let {
             eventService.post(Event.TaskNeedsAssignments)
@@ -87,6 +92,22 @@ class LocalTasksRepository(
             log.warning("Cannot convert row to Task")
             return null
         }
+    }
+
+    private suspend fun findExistingTaskForClientRequestId(
+        clientRequestId: String,
+        houseId: String,
+        memberId: String,
+    ): Task? {
+        val existingTask = query {
+            Tasks.selectAll().where { Tasks.clientRequestId.eq(clientRequestId) }.map {
+                rowToTask(it)
+            }.singleOrNull()
+        } ?: return null
+        if (existingTask.houseId != houseId || existingTask.memberId != memberId) {
+            throw IllegalArgumentException("clientRequestId already belongs to a different task")
+        }
+        return existingTask
     }
 
     // Internal only

@@ -87,6 +87,11 @@ class TaskAccessController(
                 when (addOrEdit) {
                     is AddEditTaskDto.Add -> {
                         val clientRequestId = addOrEdit.clientRequestId
+                        if (clientRequestId.isBlank() || clientRequestId.length > 100) {
+                            log.warning("Add invalid clientRequestId length")
+                            failedRequests.add(FailedTaskRequestDto(clientRequestId, reason = "invalid_input", retryable = false))
+                            return@forEach
+                        }
                         val name = addOrEdit.name
                         val description = addOrEdit.description
                         val houseId = addOrEdit.houseId

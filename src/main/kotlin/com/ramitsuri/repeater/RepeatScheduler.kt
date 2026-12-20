@@ -6,9 +6,12 @@ import com.ramitsuri.extensions.Loggable
 import com.ramitsuri.repository.interfaces.RunTimeLogsRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.Exception
 import java.time.ZoneId
@@ -36,12 +39,19 @@ class RepeatScheduler(
     private val running = AtomicBoolean(false)
     private val resetRequestInProgress = AtomicBoolean(false)
     private val needsImmediateRun = AtomicBoolean(false)
+    private val stateMutex = Mutex()
     private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
         coroutineScope.launch(ioDispatcher) {
             eventService.events.filter { it is Event.TaskNeedsAssignments }.collect {
-                resetLastRunTime()
+                try {
+                    resetLastRunTime()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.severe("Reset failed: ${e.message}")
+                }
             }
         }
         coroutineScope.launch(ioDispatcher) {
@@ -55,10 +65,15 @@ class RepeatScheduler(
             log.info("TaskRepeater reset request already in progress, ignoring")
             return
         }
-        needsImmediateRun.set(true)
-        runTimeLogRepository.add(INSTANT_MIN.toJavaInstant())
-        wakeChannel.trySend(Unit)
-        resetRequestInProgress.set(false)
+        try {
+            stateMutex.withLock {
+                needsImmediateRun.set(true)
+                runTimeLogRepository.add(INSTANT_MIN.toJavaInstant())
+            }
+            wakeChannel.trySend(Unit)
+        } finally {
+            resetRequestInProgress.set(false)
+        }
     }
 
     private suspend fun run() {
@@ -70,13 +85,18 @@ class RepeatScheduler(
         while (true) {
             try {
                 val now = clock.now()
-                val lastRunTime = runTimeLogRepository.get()?.toKotlinInstant() ?: INSTANT_MIN
-                val durationSinceLastRun = now - lastRunTime
-                if (durationSinceLastRun > config.repeatDuration) {
-                    needsImmediateRun.set(false)
+                val shouldRun = stateMutex.withLock {
+                    val lastRunTime = runTimeLogRepository.get()?.toKotlinInstant() ?: INSTANT_MIN
+                    val durationSinceLastRun = now - lastRunTime
+                    val immediate = needsImmediateRun.getAndSet(false)
+                    immediate || durationSinceLastRun > config.repeatDuration
+                }
+                if (shouldRun) {
                     taskRepeater.add(ZonedDateTime.ofInstant(now.toJavaInstant(), config.zoneId), config.zoneId)
-                    if (!needsImmediateRun.get()) {
-                        runTimeLogRepository.add(now.toJavaInstant())
+                    stateMutex.withLock {
+                        if (!needsImmediateRun.get()) {
+                            runTimeLogRepository.add(now.toJavaInstant())
+                        }
                     }
                 }
             } catch (e: Exception) {

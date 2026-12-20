@@ -184,6 +184,70 @@ class RepeatSchedulerTest : BaseRepeaterTest() {
         assertEquals(baseInstant, runTimeLogsRepository.get())
     }
 
+    @Test
+    fun testScheduling_resetFailure_doesNotPermanentlyBlockFutureResets() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        var shouldFailAdd = true
+        var lastRunTime: Instant? = baseInstant
+        val flakyRunTimeLogsRepo = object : com.ramitsuri.repository.interfaces.RunTimeLogsRepository {
+            override suspend fun get(): Instant? = lastRunTime
+            override suspend fun add(runTime: Instant): Instant? {
+                if (shouldFailAdd) {
+                    throw RuntimeException("transient DB error")
+                }
+                lastRunTime = runTime
+                return runTime
+            }
+        }
+
+        taskRepeater = TaskRepeater(
+            tasksRepository,
+            membersRepository,
+            housesRepository,
+            memberAssignmentsRepository,
+            taskAssignmentsRepository,
+            dispatcher
+        )
+
+        addBasic()
+        val member1 = membersRepository.get()[0]
+        addTask(
+            name = "Task1",
+            dueDateTime = baseLocalDateTime,
+            repeatValue = 1,
+            repeatUnit = RepeatUnit.DAY,
+            memberId = member1.id,
+            rotateMember = false
+        )
+
+        val repeatScheduler = RepeatScheduler(
+            config = RepeatSchedulerConfig.ofOneHour(zoneId),
+            taskRepeater = taskRepeater,
+            runTimeLogRepository = flakyRunTimeLogsRepo,
+            clock = TestClock(baseInstant.toKotlinInstant()),
+            coroutineScope = backgroundScope,
+            ioDispatcher = dispatcher,
+            eventService = eventService,
+        )
+
+        repeatScheduler.start()
+        assertEquals(0, taskAssignmentsRepository.get().size)
+
+        // First reset throws inside runTimeLogRepository.add; wait for scheduler to recover
+        eventService.post(Event.TaskNeedsAssignments)
+        testScheduler.advanceTimeBy(60_001)
+
+        // Second reset succeeds because collector coroutine and resetRequestInProgress recovered
+        shouldFailAdd = false
+        eventService.post(Event.TaskNeedsAssignments)
+        testScheduler.advanceTimeBy(60_001)
+
+        // First reset threw (leaving needsImmediateRun=true so tick 1 ran once),
+        // and second reset also executed because collector coroutine and resetRequestInProgress recovered.
+        assertEquals(2, taskAssignmentsRepository.get().size)
+        assertEquals(baseInstant, lastRunTime)
+    }
+
     private suspend fun addMember(name: String) {
         membersRepository.add(name, Instant.now())
     }

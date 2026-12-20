@@ -393,4 +393,30 @@ class TaskAccessControllerTest {
         assertEquals("internal_error", failed.reason)
         assertTrue(failed.retryable)
     }
+
+    @Test
+    fun testAddOrEdit_addWithBlankOrOversizedClientRequestId_failsNonRetryable() = runBlocking {
+        val blankIdDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "   "
+        )
+        val tooLongIdDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "a".repeat(101)
+        )
+
+        val results = controller.addOrEdit(memberId, listOf(blankIdDto, tooLongIdDto))
+
+        assertTrue(results.successfulRequestIds.isEmpty())
+        assertEquals(2, results.failedRequests.size)
+        assertTrue(results.failedRequests.all { it.reason == "invalid_input" && !it.retryable })
+    }
 }
