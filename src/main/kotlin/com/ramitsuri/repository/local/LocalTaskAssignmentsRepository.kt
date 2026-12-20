@@ -67,7 +67,9 @@ class LocalTaskAssignmentsRepository(
                 insertedIds.add(uuidConverter.toMain(id))
             }
         }
-        eventService.post(Event.AssignmentsAdded(insertedIds))
+        if (insertedIds.isNotEmpty()) {
+            eventService.post(Event.AssignmentsAdded(insertedIds))
+        }
     }
 
     override suspend fun edit(taskAssignments: List<TaskAssignmentDto>, requesterMemberId: String): List<String> {
@@ -77,8 +79,10 @@ class LocalTaskAssignmentsRepository(
                 updatedIds.add(taskAssignmentDto.id)
             }
         }
-        eventService.post(Event.AssignmentsUpdated(updatedIds))
-        return taskAssignments.map { it.id }
+        if (updatedIds.isNotEmpty()) {
+            eventService.post(Event.AssignmentsUpdated(updatedIds))
+        }
+        return updatedIds
     }
 
     override suspend fun getMostRecentForTask(taskId: String): TaskAssignment? {
@@ -115,8 +119,10 @@ class LocalTaskAssignmentsRepository(
                 updatedIds.add(taskAssignmentDto.id)
             }
         }
-        eventService.post(Event.AssignmentsUpdated(updatedIds))
-        return taskAssignments.map { it.id }
+        if (updatedIds.isNotEmpty()) {
+            eventService.post(Event.AssignmentsUpdated(updatedIds))
+        }
+        return updatedIds
     }
 
     override suspend fun editForHouse(
@@ -131,8 +137,10 @@ class LocalTaskAssignmentsRepository(
                 updatedIds.add(taskAssignmentDto.id)
             }
         }
-        eventService.post(Event.AssignmentsUpdated(updatedIds))
-        return taskAssignments.map { it.id }
+        if (updatedIds.isNotEmpty()) {
+            eventService.post(Event.AssignmentsUpdated(updatedIds))
+        }
+        return updatedIds
     }
 
     private suspend fun updateAssignment(
