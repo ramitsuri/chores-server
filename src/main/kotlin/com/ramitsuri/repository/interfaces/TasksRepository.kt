@@ -18,7 +18,8 @@ interface TasksRepository {
         memberId: String,
         rotateMember: Boolean,
         createdDate: Instant,
-        status: ActiveStatus
+        status: ActiveStatus,
+        clientRequestId: String? = null
     ): Task?
 
     suspend fun delete(): Int

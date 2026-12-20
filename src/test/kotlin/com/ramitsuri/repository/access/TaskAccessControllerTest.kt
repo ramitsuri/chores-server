@@ -5,6 +5,7 @@ import com.ramitsuri.models.Access
 import com.ramitsuri.models.ActiveStatus
 import com.ramitsuri.models.AddEditTaskDto
 import com.ramitsuri.models.AddEditTaskResultDto
+import com.ramitsuri.models.FailedTaskRequestDto
 import com.ramitsuri.models.Member
 import com.ramitsuri.models.MemberAssignment
 import com.ramitsuri.models.RepeatUnit
@@ -21,6 +22,8 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class TaskAccessControllerTest {
 
@@ -105,7 +108,8 @@ class TaskAccessControllerTest {
                 memberId = memberId,
                 rotateMember = false,
                 createdDate = any(),
-                status = ActiveStatus.ACTIVE
+                status = ActiveStatus.ACTIVE,
+                clientRequestId = "req_add"
             )
         } returns createdTask
 
@@ -160,9 +164,233 @@ class TaskAccessControllerTest {
             AddEditTaskResultDto(
                 successfulRequestIds = emptyList(),
                 deleteTaskAssignmentsTaskIds = emptyList(),
-                tasks = emptyList()
+                tasks = emptyList(),
+                failedRequests = listOf(
+                    FailedTaskRequestDto(
+                        clientRequestId = "req_edit_failed",
+                        reason = "not_found",
+                        retryable = false
+                    )
+                )
             ),
             results
         )
+    }
+
+    @Test
+    fun addOrEdit_badItemsLandInFailedRequestsWithNonRetryable_andSubsequentValidItemsSucceed() = runBlocking {
+        val createdTask = Task(
+            id = "valid_task",
+            name = "Valid Task",
+            description = "Valid Desc",
+            dueDateTime = LocalDateTime.now(),
+            repeatValue = 0,
+            repeatUnit = RepeatUnit.NONE,
+            repeatEndDateTime = null,
+            houseId = houseId,
+            memberId = memberId,
+            rotateMember = false,
+            createdDate = Instant.now(),
+            status = ActiveStatus.ACTIVE
+        )
+
+        coEvery {
+            tasksRepository.add(
+                name = "Valid Task",
+                description = "Valid Desc",
+                dueDate = any(),
+                repeatValue = 0,
+                repeatUnit = RepeatUnit.NONE,
+                repeatEndDate = null,
+                houseId = houseId,
+                memberId = memberId,
+                rotateMember = false,
+                createdDate = any(),
+                status = ActiveStatus.ACTIVE,
+                clientRequestId = "req_valid"
+            )
+        } returns createdTask
+
+        val nameTooLongDto = AddEditTaskDto.Add(
+            name = "a".repeat(51),
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_name_too_long"
+        )
+
+        val descTooLongDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "b".repeat(251),
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_desc_too_long"
+        )
+
+        val repeatValueZeroDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            repeatUnit = RepeatUnit.DAY.key,
+            repeatValue = 0,
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_repeat_value_zero"
+        )
+
+        val malformedDateDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "Desc",
+            dueDateTime = "invalid-date",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_malformed_date"
+        )
+
+        val unauthorizedAddDto = AddEditTaskDto.Add(
+            name = "Task",
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = "unauthorized_house",
+            memberId = memberId,
+            clientRequestId = "req_unauthorized"
+        )
+
+        val validAddDto = AddEditTaskDto.Add(
+            name = "Valid Task",
+            description = "Valid Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_valid"
+        )
+
+        coEvery {
+            tasksRepository.add(
+                name = "Task",
+                description = "Desc",
+                dueDate = any(),
+                repeatValue = 0,
+                repeatUnit = RepeatUnit.NONE,
+                repeatEndDate = null,
+                houseId = "unauthorized_house",
+                memberId = memberId,
+                rotateMember = false,
+                createdDate = any(),
+                status = ActiveStatus.ACTIVE,
+                clientRequestId = "req_unauthorized"
+            )
+        } returns null
+
+        val results = controller.addOrEdit(
+            memberId,
+            listOf(
+                nameTooLongDto,
+                descTooLongDto,
+                repeatValueZeroDto,
+                malformedDateDto,
+                unauthorizedAddDto,
+                validAddDto
+            )
+        )
+
+        assertEquals(listOf("req_valid"), results.successfulRequestIds)
+        assertEquals(1, results.tasks.size)
+        assertEquals("valid_task", results.tasks.first().id)
+
+        val failedIds = results.failedRequests.map { it.clientRequestId }
+        assertTrue(failedIds.contains("req_name_too_long"))
+        assertTrue(failedIds.contains("req_desc_too_long"))
+        assertTrue(failedIds.contains("req_repeat_value_zero"))
+        assertTrue(failedIds.contains("req_malformed_date"))
+        assertTrue(failedIds.contains("req_unauthorized"))
+
+        results.failedRequests.forEach { failed ->
+            assertFalse(failed.retryable)
+        }
+    }
+
+    @Test
+    fun addOrEdit_transientExceptionOnOneItemLandsInFailedRequestsWithRetryable_andSubsequentValidItemsSucceed() = runBlocking {
+        val validTask = Task(
+            id = "valid_task_2",
+            name = "Valid Task 2",
+            description = "Valid Desc 2",
+            dueDateTime = LocalDateTime.now(),
+            repeatValue = 0,
+            repeatUnit = RepeatUnit.NONE,
+            repeatEndDateTime = null,
+            houseId = houseId,
+            memberId = memberId,
+            rotateMember = false,
+            createdDate = Instant.now(),
+            status = ActiveStatus.ACTIVE
+        )
+
+        val transientAddDto = AddEditTaskDto.Add(
+            name = "Transient Task",
+            description = "Desc",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_transient_error"
+        )
+
+        val validAddDto = AddEditTaskDto.Add(
+            name = "Valid Task 2",
+            description = "Valid Desc 2",
+            dueDateTime = "2025-01-01T10:00:00",
+            houseId = houseId,
+            memberId = memberId,
+            clientRequestId = "req_valid_2"
+        )
+
+        coEvery {
+            tasksRepository.add(
+                name = "Transient Task",
+                description = "Desc",
+                dueDate = any(),
+                repeatValue = 0,
+                repeatUnit = RepeatUnit.NONE,
+                repeatEndDate = null,
+                houseId = houseId,
+                memberId = memberId,
+                rotateMember = false,
+                createdDate = any(),
+                status = ActiveStatus.ACTIVE,
+                clientRequestId = "req_transient_error"
+            )
+        } throws RuntimeException("DB Connection Timeout")
+
+        coEvery {
+            tasksRepository.add(
+                name = "Valid Task 2",
+                description = "Valid Desc 2",
+                dueDate = any(),
+                repeatValue = 0,
+                repeatUnit = RepeatUnit.NONE,
+                repeatEndDate = null,
+                houseId = houseId,
+                memberId = memberId,
+                rotateMember = false,
+                createdDate = any(),
+                status = ActiveStatus.ACTIVE,
+                clientRequestId = "req_valid_2"
+            )
+        } returns validTask
+
+        val results = controller.addOrEdit(memberId, listOf(transientAddDto, validAddDto))
+
+        assertEquals(listOf("req_valid_2"), results.successfulRequestIds)
+        assertEquals(1, results.tasks.size)
+        assertEquals("valid_task_2", results.tasks.first().id)
+
+        assertEquals(1, results.failedRequests.size)
+        val failed = results.failedRequests.first()
+        assertEquals("req_transient_error", failed.clientRequestId)
+        assertEquals("internal_error", failed.reason)
+        assertTrue(failed.retryable)
     }
 }

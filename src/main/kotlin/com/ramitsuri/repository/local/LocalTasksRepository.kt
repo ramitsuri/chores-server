@@ -42,11 +42,22 @@ class LocalTasksRepository(
         memberId: String,
         rotateMember: Boolean,
         createdDate: Instant,
-        status: ActiveStatus
+        status: ActiveStatus,
+        clientRequestId: String?
     ): Task? {
         if (housesRepository.get(houseId) == null) {
             log.warning("HouseId doesn't belong to a house")
             return null
+        }
+        if (clientRequestId != null) {
+            val existingTask = query {
+                Tasks.selectAll().where { Tasks.clientRequestId.eq(clientRequestId) }.map {
+                    rowToTask(it)
+                }.singleOrNull()
+            }
+            if (existingTask != null) {
+                return existingTask
+            }
         }
         var statement: InsertStatement<Number>? = null
         query {
@@ -66,9 +77,10 @@ class LocalTasksRepository(
                 task[Tasks.rotateMember] = rotateMember
                 task[Tasks.createdDate] = instantConverter.toStorage(createdDate)
                 task[Tasks.activeStatus] = status.key
+                task[Tasks.clientRequestId] = clientRequestId
             }
         }
-        statement?.resultedValues?.get(0)?.let {
+        statement?.resultedValues?.firstOrNull()?.let {
             eventService.post(Event.TaskNeedsAssignments)
             return rowToTask(it)
         } ?: run {

@@ -24,7 +24,8 @@ class TestTasksRepository(
         memberId: String,
         rotateMember: Boolean,
         createdDate: Instant,
-        status: ActiveStatus
+        status: ActiveStatus,
+        clientRequestId: String?
     ): Task? {
         housesRepository.get(houseId) ?: return null
         val id = getNewId()

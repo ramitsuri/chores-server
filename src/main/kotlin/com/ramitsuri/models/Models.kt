@@ -143,10 +143,18 @@ sealed interface AddEditTaskDto {
 }
 
 @Serializable
+data class FailedTaskRequestDto(
+    val clientRequestId: String,
+    val reason: String,
+    val retryable: Boolean,
+)
+
+@Serializable
 data class AddEditTaskResultDto(
     val successfulRequestIds: List<String>,
     val deleteTaskAssignmentsTaskIds: List<String>,
     val tasks: List<Task>,
+    val failedRequests: List<FailedTaskRequestDto> = emptyList(),
 )
 
 @Serializable

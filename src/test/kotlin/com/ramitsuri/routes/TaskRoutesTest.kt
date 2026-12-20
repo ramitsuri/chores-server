@@ -138,4 +138,70 @@ class TaskRoutesTest {
         assertTrue(responseText.contains("req1"))
         assertTrue(!responseText.contains("req2"))
     }
+
+    @Test
+    fun batch_shouldReturnFailedRequestsInResponse() = testApplication {
+        val memberId = "member1"
+        val member = Member(id = memberId, name = "Test", createdDate = Instant.now())
+        val token = jwtService.generateToken(member)
+
+        coEvery { accessController.addOrEdit(memberId, any()) } returns AddEditTaskResultDto(
+            successfulRequestIds = listOf("req1"),
+            deleteTaskAssignmentsTaskIds = emptyList(),
+            tasks = emptyList(),
+            failedRequests = listOf(
+                com.ramitsuri.models.FailedTaskRequestDto(
+                    clientRequestId = "req2",
+                    reason = "invalid_input",
+                    retryable = false
+                )
+            )
+        )
+
+        application {
+            configureSerialization()
+            configureSecurity(
+                jwtService,
+                Constants.JWT_REALM,
+                Constants.JWT_AUTH_CONFIG_BASE
+            )
+            TaskRoutes(accessController, localDateTimeConverter).register(this)
+        }
+
+        val jsonBody = """
+            [
+              {
+                "type": "add",
+                "name": "Task 1",
+                "description": "Desc 1",
+                "dueDateTime": "2025-01-01T10:00:00",
+                "houseId": "house1",
+                "memberId": "member1",
+                "clientRequestId": "req1"
+              },
+              {
+                "type": "add",
+                "name": "",
+                "description": "Desc 2",
+                "dueDateTime": "2025-01-01T10:00:00",
+                "houseId": "house1",
+                "memberId": "member1",
+                "clientRequestId": "req2"
+              }
+            ]
+        """.trimIndent()
+
+        val response = client.post("/tasks/batch") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(jsonBody)
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val responseText = response.bodyAsText()
+        assertTrue(responseText.contains("req1"))
+        assertTrue(responseText.contains("req2"))
+        assertTrue(responseText.contains("failedRequests"))
+        assertTrue(responseText.contains("invalid_input"))
+    }
 }

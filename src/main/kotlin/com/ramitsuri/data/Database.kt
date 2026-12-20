@@ -104,6 +104,7 @@ object Tasks : UUIDTable() {
     val rotateMember: Column<Boolean> = bool("rotateMember")
     val createdDate: Column<String> = varchar("createdDate", 50)
     val activeStatus: Column<Int> = integer("activeStatus").default(1)
+    val clientRequestId: Column<String?> = varchar("clientRequestId", 100).nullable().uniqueIndex().default(null)
 }
 
 object TaskAssignments : UUIDTable() {
