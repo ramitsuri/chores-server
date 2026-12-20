@@ -13,6 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.File
 import java.util.*
 
 object DatabaseFactory {
@@ -26,6 +27,7 @@ object DatabaseFactory {
         dispatcher: CoroutineDispatcher = Dispatchers.IO
     ) {
         this.dispatcher = dispatcher
+        ensureSqliteParentDirExists(url)
         val database = connect(url, driver, username, password)
         TransactionManager.defaultDatabase = database
 
@@ -70,6 +72,13 @@ object DatabaseFactory {
                 block(this)
             }
         }
+    }
+
+    private fun ensureSqliteParentDirExists(url: String) {
+        if (!url.startsWith("jdbc:sqlite:")) return
+        val path = url.removePrefix("jdbc:sqlite:")
+        if (path.isBlank() || path == ":memory:" || path.startsWith("file::memory:")) return
+        File(path).parentFile?.mkdirs()
     }
 }
 
