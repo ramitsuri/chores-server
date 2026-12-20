@@ -31,14 +31,25 @@ jobs:
           echo "$GOOGLE_JSON" > src/main/resources/google.json
 
       - name: Add environment vars from secrets
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          DB_DRIVER: ${{ secrets.DB_DRIVER }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_ISSUER: ${{ secrets.JWT_ISSUER }}
+          ADD_DUMMY_DATA: ${{ secrets.ADD_DUMMY_DATA }}
         run: |
-          echo "  DB_URL: ${{ secrets.DB_URL }}" >> src/main/appengine/app.yaml
-          echo "  DB_DRIVER: ${{ secrets.DB_DRIVER }}" >> src/main/appengine/app.yaml
-          echo "  DB_USERNAME: ${{ secrets.DB_USERNAME }}" >> src/main/appengine/app.yaml
-          echo "  DB_PASSWORD: ${{ secrets.DB_PASSWORD }}" >> src/main/appengine/app.yaml
-          echo "  JWT_SECRET: ${{ secrets.JWT_SECRET }}" >> src/main/appengine/app.yaml
-          echo "  JWT_ISSUER: ${{ secrets.JWT_ISSUER }}" >> src/main/appengine/app.yaml
-          echo "  ADD_DUMMY_DATA: ${{ secrets.ADD_DUMMY_DATA }}" >> src/main/appengine/app.yaml
+          echo "  DB_URL: \"$DB_URL\"" >> src/main/appengine/app.yaml
+          echo "  DB_DRIVER: \"$DB_DRIVER\"" >> src/main/appengine/app.yaml
+          echo "  DB_USERNAME: \"$DB_USERNAME\"" >> src/main/appengine/app.yaml
+          echo "  DB_PASSWORD: \"$DB_PASSWORD\"" >> src/main/appengine/app.yaml
+          echo "  JWT_SECRET: \"$JWT_SECRET\"" >> src/main/appengine/app.yaml
+          echo "  JWT_ISSUER: \"$JWT_ISSUER\"" >> src/main/appengine/app.yaml
+          echo "  ADD_DUMMY_DATA: \"$ADD_DUMMY_DATA\"" >> src/main/appengine/app.yaml
+
+      - name: Run tests
+        run: ./gradlew test
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2

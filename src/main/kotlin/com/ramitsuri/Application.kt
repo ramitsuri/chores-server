@@ -3,6 +3,7 @@ package com.ramitsuri
 import com.ramitsuri.di.AppContainer
 import com.ramitsuri.plugins.configureSecurity
 import com.ramitsuri.plugins.configureSerialization
+import com.ramitsuri.plugins.configureStatusPages
 import io.ktor.server.application.Application
 import io.ktor.server.application.plugin
 import io.ktor.server.engine.connector
@@ -34,6 +35,7 @@ fun main() {
         callGroupSize = 10
     }) {
         configureSecurity(appContainer.getJwtService(), Constants.JWT_REALM, Constants.JWT_AUTH_CONFIG_BASE)
+        configureStatusPages()
         for (routes in appContainer.getRoutes()) {
             routes.register(this)
         }

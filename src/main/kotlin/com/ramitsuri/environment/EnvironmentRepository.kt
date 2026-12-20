@@ -20,9 +20,21 @@ class EnvironmentRepository {
 
     fun getDbPassword() = System.getenv("DB_PASSWORD") ?: properties.getProperty("DB_PASSWORD") ?: ""
 
-    fun getJwtSecret() = System.getenv("JWT_SECRET") ?: properties.getProperty("JWT_SECRET") ?: "jwt_secret"
+    fun getJwtSecret(): String {
+        val value = System.getenv("JWT_SECRET") ?: properties.getProperty("JWT_SECRET")
+        if (value.isNullOrBlank()) {
+            throw IllegalStateException("Missing required env var: JWT_SECRET")
+        }
+        return value
+    }
 
-    fun getJwtIssuer() = System.getenv("JWT_ISSUER") ?: properties.getProperty("JWT_ISSUER") ?: "jwt_issuer"
+    fun getJwtIssuer(): String {
+        val value = System.getenv("JWT_ISSUER") ?: properties.getProperty("JWT_ISSUER")
+        if (value.isNullOrBlank()) {
+            throw IllegalStateException("Missing required env var: JWT_ISSUER")
+        }
+        return value
+    }
 
     // Defaults to enabled so production behavior doesn't change
     fun pushMessagesEnabled(): Boolean =
