@@ -17,7 +17,7 @@ application {
 }
 
 group = "com.ramitsuri"
-version = "0.0.36"
+version = "0.0.37"
 
 appengine {
     stage {
