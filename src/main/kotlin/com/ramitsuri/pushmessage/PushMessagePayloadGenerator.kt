@@ -64,7 +64,7 @@ class PushMessagePayloadGenerator(
             houseIdMemberAssignmentsMap[houseId] = memberAssignments
             memberAssignments.forEach { memberAssignment ->
                 val wasAssignedToThisMember = memberAssignment.member.id == taskAssignment.member.id
-                val wasStatusChangedByOtherMember = taskAssignment.statusByMember != taskAssignment.member.id
+                val wasStatusChangedByOtherMember = taskAssignment.statusByMember != null && taskAssignment.statusByMember != taskAssignment.member.id
                 val pushMessageForMember =
                     memberIdPushMessageMap[memberAssignment.member.id] ?: PushMessagePayload.default()
                 memberIdPushMessageMap[memberAssignment.member.id] =

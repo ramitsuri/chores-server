@@ -22,7 +22,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-class TaskRepeater(
+open class TaskRepeater(
     private val tasksRepository: TasksRepository,
     private val membersRepository: MembersRepository,
     private val housesRepository: HousesRepository,
@@ -32,7 +32,7 @@ class TaskRepeater(
 ) : Loggable {
     override val log = logger()
 
-    suspend fun add(
+    open suspend fun add(
         runDateTime: ZonedDateTime,
         zoneId: ZoneId
     ) {
@@ -66,8 +66,8 @@ class TaskRepeater(
                     continue
                 }
                 val house = houses.firstOrNull { it.id == task.houseId }
-                if (house == null || house.status == ActiveStatus.INACTIVE || house.status == ActiveStatus.UNKNOWN) {
-                    // Not adding assignments for houses that are no longer active or status is unknown
+                if (house == null || house.status != ActiveStatus.ACTIVE) {
+                    // Not adding assignments for houses that are no longer active
                     continue
                 }
                 val mostRecentAssignment = taskAssignmentsRepository.getMostRecentForTask(taskId = task.id)
@@ -100,11 +100,7 @@ class TaskRepeater(
         house: House,
         runDateTime: ZonedDateTime
     ): TaskAssignment? {
-        val progressStatus = if (house.status == ActiveStatus.PAUSED) {
-            ProgressStatus.WONT_DO
-        } else {
-            ProgressStatus.TODO
-        }
+        val progressStatus = ProgressStatus.TODO
         val dueDateTime = task.dueDateTime
         if (task.repeatEndDateTime != null && dueDateTime.isAfter(task.repeatEndDateTime)) {
             return null
@@ -159,11 +155,7 @@ class TaskRepeater(
 
         val dueDateTime = newAssignmentDueDateTime
             .withNano(0)
-        val progressStatus = if (house.status == ActiveStatus.PAUSED) {
-            ProgressStatus.WONT_DO
-        } else {
-            ProgressStatus.TODO
-        }
+        val progressStatus = ProgressStatus.TODO
         return TaskAssignment(
             id = "",
             progressStatus = progressStatus,
@@ -184,6 +176,9 @@ class TaskRepeater(
         taskDueDateTime: LocalDateTime,
         runDateTime: ZonedDateTime,
     ): LocalDateTime? {
+        if (repeatValue <= 0 && repeatUnit != RepeatUnit.ON_COMPLETE && repeatUnit != RepeatUnit.NONE) {
+            return null
+        }
         val repeatLong = repeatValue.toLong()
         return when (repeatUnit) {
             RepeatUnit.HOUR -> {
@@ -265,7 +260,7 @@ class TaskRepeater(
         // - it's regular repeating type and new due date time is before run date time (now)
         // - it's regular repeating type and new due date time is less than equal to 7 days of run date time (now) in future
         if (task.repeatUnit == RepeatUnit.ON_COMPLETE) {
-            return mostRecentProgressStatus == ProgressStatus.DONE
+            return mostRecentProgressStatus == ProgressStatus.DONE || mostRecentProgressStatus == ProgressStatus.WONT_DO
         }
         // Add assignment if somehow it's due date time is in the past. Would happen if app stopped running
         val newAssignmentDueDateTimeZoned = newAssignmentDueDateTime.atZone(timeZone)

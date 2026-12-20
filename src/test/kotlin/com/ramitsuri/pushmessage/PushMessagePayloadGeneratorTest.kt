@@ -230,6 +230,40 @@ class PushMessagePayloadGeneratorTest : BaseNeedsDatabaseTest() {
         assertNotNull(pushMessages.firstOrNull { it.recipientToken == "TokenM2D2" })
     }
 
+    @Test
+    fun getPushMessagesForTaskAssignment_ifWontDoWithNullStatusByMember() = runTest {
+        // Arrange
+        setup(now = Instant.parse("2023-09-12T12:00:00Z"))
+
+        // Create an assignment directly with WONT_DO and statusByMember = null
+        val m1 = members.first { it.name == "M1" }
+        val t1 = tasks.first { it.name == "T1" }
+
+        testAppContainer.taskAssignmentsRepository.add(
+            listOf(
+                TaskAssignmentInsert(
+                    progressStatus = ProgressStatus.WONT_DO,
+                    progressStatusDateTime = now,
+                    taskId = t1.id,
+                    memberId = m1.id,
+                    dueDateTime = LocalDateTime.parse("2023-09-20T12:00:00"),
+                    createdDateTime = now,
+                    createType = CreateType.AUTO
+                )
+            )
+        )
+        val createdAssignment = testAppContainer.taskAssignmentsRepository
+            .get(TaskAssignmentFilter(onlyActiveAndPausedHouse = false))
+            .first { it.task.id == t1.id && it.progressStatus == ProgressStatus.WONT_DO && it.statusByMember == null }
+
+        // Act
+        val pushMessages = pushMessagePayloadGenerator
+            .getForTaskAssignments(listOf(createdAssignment.id), now)
+
+        // Assert: No recipient should have wontDoByOthers since statusByMember is null
+        assertTrue(pushMessages.all { it.payload.wontDoByOthers.isEmpty() && it.payload.doneByOthers.isEmpty() })
+    }
+
     private fun setup(now: Instant) {
         pushMessagePayloadGenerator = PushMessagePayloadGenerator(
             tasksRepository = testAppContainer.tasksRepository,

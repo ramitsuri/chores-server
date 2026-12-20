@@ -15,6 +15,8 @@ import org.junit.Before
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlin.time.Clock
 import kotlin.time.toKotlinInstant
 
@@ -128,6 +130,58 @@ class RepeatSchedulerTest : BaseRepeaterTest() {
 
         // Assert: Event trigger resets last run time and causes TaskRepeater to add assignment
         assertEquals(1, taskAssignmentsRepository.get().size)
+    }
+
+    @Test
+    fun testScheduling_eventArrivingDuringTaskRepeaterAdd_doesNotGetOverwrittenAndTriggersAnotherRun() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        var addCallCount = 0
+
+        val slowTaskRepeater = object : TaskRepeater(
+            tasksRepository,
+            membersRepository,
+            housesRepository,
+            memberAssignmentsRepository,
+            taskAssignmentsRepository,
+            dispatcher
+        ) {
+            override suspend fun add(runDateTime: ZonedDateTime, zoneId: ZoneId) {
+                addCallCount++
+                if (addCallCount == 1) {
+                    // Simulate Event.TaskNeedsAssignments arriving mid-run
+                    eventService.post(Event.TaskNeedsAssignments)
+                }
+                super.add(runDateTime, zoneId)
+            }
+        }
+
+        addBasic()
+        val member1 = membersRepository.get()[0]
+        addTask(
+            name = "Task1",
+            dueDateTime = baseLocalDateTime,
+            repeatValue = 1,
+            repeatUnit = RepeatUnit.DAY,
+            memberId = member1.id,
+            rotateMember = false
+        )
+
+        val repeatScheduler = RepeatScheduler(
+            config = RepeatSchedulerConfig.ofOneHour(zoneId),
+            taskRepeater = slowTaskRepeater,
+            runTimeLogRepository = runTimeLogsRepository,
+            clock = TestClock(baseInstant.toKotlinInstant()),
+            coroutineScope = backgroundScope,
+            ioDispatcher = dispatcher,
+            eventService = eventService,
+        )
+
+        repeatScheduler.start()
+
+        // Assert: taskRepeater.add was triggered twice because mid-run event caused immediate re-run
+        assertEquals(2, addCallCount)
+        // Check that final runTimeLog is updated to baseInstant (from second run)
+        assertEquals(baseInstant, runTimeLogsRepository.get())
     }
 
     private suspend fun addMember(name: String) {

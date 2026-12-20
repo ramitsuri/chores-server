@@ -77,10 +77,14 @@ class LocalTasksTaskAssignmentsRepository(
             return@queryWithTransaction true
         }
         if (success) {
-            eventService.post(
-                Event.TaskEdited(taskId),
-                Event.TaskNeedsAssignments
-            )
+            if (status != ActiveStatus.ACTIVE) {
+                eventService.post(
+                    Event.TaskEdited(taskId),
+                    Event.TaskNeedsAssignments
+                )
+            } else {
+                eventService.post(Event.TaskNeedsAssignments)
+            }
         }
         return success
     }

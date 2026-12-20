@@ -485,7 +485,7 @@ class TaskRepeaterTest : BaseRepeaterTest() {
     }
 
     @Test
-    fun testStart_shouldAddNewAssignmentWithStatusWontDo_ifHouseStatusPaused() {
+    fun testStart_shouldNotAddNewAssignment_ifHouseStatusPaused() {
         val taskDueDateTime = baseLocalDateTime.plusSeconds(3600)
         val runDateTime = ZonedDateTime.ofInstant(baseInstant, zoneId)
         runBlocking {
@@ -505,8 +505,105 @@ class TaskRepeaterTest : BaseRepeaterTest() {
             taskRepeater.add(runDateTime, zoneId)
 
             // Assert
+            assertEquals(0, taskAssignmentsRepository.get().size)
+        }
+    }
+
+    @Test
+    fun testStart_shouldNotAddNewAssignment_ifRepeatValueIsZero() {
+        val taskDueDateTime = baseLocalDateTime
+        val runDateTime = ZonedDateTime.ofInstant(baseInstant.plusSeconds(24 * 3600), zoneId)
+        runBlocking {
+            // Arrange
+            addBasic()
+            val member1 = membersRepository.get()[0]
+            addTask(
+                name = "Task1",
+                dueDateTime = taskDueDateTime,
+                repeatValue = 0,
+                RepeatUnit.DAY,
+                member1.id,
+                rotateMember = false
+            )
+            val task = tasksRepository.get()[0]
+            addAssignment(
+                dueDate = taskDueDateTime,
+                createdDate = baseInstant,
+                taskId = task.id,
+                memberId = member1.id
+            )
+
+            // Act
+            taskRepeater.add(runDateTime, zoneId)
+
+            // Assert
             assertEquals(1, taskAssignmentsRepository.get().size)
-            assertEquals(ProgressStatus.WONT_DO, taskAssignmentsRepository.get()[0].progressStatus)
+        }
+    }
+
+    @Test
+    fun testStart_shouldNotAddNewAssignment_ifRepeatValueIsNegative() {
+        val taskDueDateTime = baseLocalDateTime
+        val runDateTime = ZonedDateTime.ofInstant(baseInstant.plusSeconds(24 * 3600), zoneId)
+        runBlocking {
+            // Arrange
+            addBasic()
+            val member1 = membersRepository.get()[0]
+            addTask(
+                name = "Task1",
+                dueDateTime = taskDueDateTime,
+                repeatValue = -1,
+                RepeatUnit.DAY,
+                member1.id,
+                rotateMember = false
+            )
+            val task = tasksRepository.get()[0]
+            addAssignment(
+                dueDate = taskDueDateTime,
+                createdDate = baseInstant,
+                taskId = task.id,
+                memberId = member1.id
+            )
+
+            // Act
+            taskRepeater.add(runDateTime, zoneId)
+
+            // Assert
+            assertEquals(1, taskAssignmentsRepository.get().size)
+        }
+    }
+
+    @Test
+    fun testStart_shouldAddNewAssignment_ifTaskRepeatOnCompleteAndMostRecentAssignmentWontDo() {
+        val taskDueDateTime = baseLocalDateTime
+        val runDateTime = ZonedDateTime.ofInstant(baseInstant.minusSeconds(1), zoneId)
+        runBlocking {
+            // Arrange
+            addBasic()
+            val member1 = membersRepository.get()[0]
+            addTask(
+                name = "Task1",
+                dueDateTime = taskDueDateTime,
+                repeatValue = 1,
+                RepeatUnit.ON_COMPLETE,
+                member1.id,
+                rotateMember = false
+            )
+            val task = tasksRepository.get()[0]
+
+            addAssignment(
+                progressStatus = ProgressStatus.WONT_DO,
+                dueDate = taskDueDateTime,
+                createdDate = baseInstant,
+                taskId = task.id,
+                memberId = member1.id
+            )
+
+            // Act
+            taskRepeater.add(runDateTime, zoneId)
+
+            // Assert
+            assertEquals(2, taskAssignmentsRepository.get().size)
         }
     }
 
